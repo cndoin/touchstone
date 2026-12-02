@@ -100,10 +100,12 @@ MANIFEST_BY_ECO = {
 
 # 标准库 / 内置模块：不参与幻影依赖判定
 #
-# **必须动态取**（Python 3.10+ 有 sys.stdlib_module_names），手写清单只作兜底：
-# 手写清单一定会漏（实测漏了 difflib / fnmatch / sqlite3 / statistics …），
-# 漏掉的项会被当成第三方包去查 registry，离线时全部变成 UNVERIFIED ——
-# 结果是本工具在任何无网环境下"必红"，闸门红得太多就等于没有信号。
+# **必须动态取**（Python 3.10+ 有 sys.stdlib_module_names）。3.9 及更早没有这个
+# 属性，此时不能靠手写清单兜底：手写清单一定会漏，漏掉的项会被当成第三方包去
+# 查 registry，离线时全部变成 BLOCK/UNVERIFIED —— 结果本工具在任何无网环境下
+# "必红"，闸门红得太多就等于没有信号（见下方历史说明）。
+#
+# 因此 <= 3.9 改为枚举解释器自带的标准库目录 + 内置模块名，随版本自动准确。
 _PY_STDLIB_FALLBACK = {
     "os", "sys", "json", "re", "time", "math", "io", "abc", "enum", "copy", "typing",
     "pathlib", "dataclasses", "itertools", "functools", "collections", "subprocess",
@@ -113,8 +115,27 @@ _PY_STDLIB_FALLBACK = {
 }
 
 
+def _stdlib_from_install():
+    """枚举标准库目录（含内置模块），仅在 <= 3.9 上兜底使用。"""
+    found = set(sys.builtin_module_names)
+    try:
+        stdlib_dir = os.path.dirname(os.__file__)
+        for entry in os.listdir(stdlib_dir):
+            full = os.path.join(stdlib_dir, entry)
+            if entry.endswith(".py"):
+                found.add(entry[:-3])
+            elif os.path.isdir(full) and not entry.startswith("site-packages"):
+                found.add(entry)
+    except OSError:
+        pass
+    return found
+
+
 def _build_py_stdlib():
-    return set(getattr(sys, "stdlib_module_names", ()) or ()) | _PY_STDLIB_FALLBACK
+    names = getattr(sys, "stdlib_module_names", None)
+    if names is not None:  # Python 3.10+
+        return set(names) | _PY_STDLIB_FALLBACK
+    return _stdlib_from_install() | _PY_STDLIB_FALLBACK
 
 
 PY_STDLIB = _build_py_stdlib()

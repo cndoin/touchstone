@@ -295,7 +295,7 @@ python3 scripts/stability_test.py     # 104 条工程一致性：编译/幂等/�
 
 | 类 | 症状 | 治法 |
 |---|---|---|
-| ① API 层 | `enrichGO2()`、`RunWNN()`、`dotplot(split=)` | **已有专门工具**：`cp_lint.py` / `sc_lint.py`——**别在本套件重造** |
+| ① API 层 | `enrichGO2()`、`RunWNN()`、`dotplot(split=)` | **已有专门工具**：`clusterprofiler-skill` 的 `tools/cp_lint`、`seurat-sc` 的 `tools/sc_lint`（**属于那两个技能，不在本套件内**）——**别在本套件重造** |
 | ② 生物实体 | 编造基因名；人鼠命名混用（`TP53` vs `Trp53`） | **物种锁** + 各物种命名规范 |
 | ③ ID 体系 | SYMBOL/Ensembl/Entrez 混用；`keyType` 与实际 ID 不符 | ID 前缀识别 + 转换留痕（转换后基因数**变多**一定是错的） |
 | ④ 注释术语 | KEGG 传学名、WikiPathways 传代码；OrgDb 与物种不配 | 三套命名体系配对表 |
@@ -423,7 +423,7 @@ python3 scripts/tool_guard.py --file trace.json --offline --strict
 | `references/16-model-adaptation.md` | 模型分档：强模型自查 vs 弱模型全走脚本，各厂商官方机制 |
 | `references/17-vendor-and-induction.md` | **厂商官方做法（OpenAI/Anthropic 一手）+ 谄媚诱导型幻觉 + 自一致性天花板 + 检测权限分层 + 分档打法手册** |
 | `references/18-math-mode.md` | **数学模式：四层错误与治法 + 强制确定性引擎 + 语义接地双层校验 + 病态题拒答/澄清闸门 + 去锚定** |
-| `references/19-bio-mode.md` | **生物医学模式：物种锁 + 基因命名规范表 + ID/注释库配对 + 口径三连与伪重复 + 外推三闸（含与 cp_lint/sc_lint 的分工）** |
+| `references/19-bio-mode.md` | **生物医学模式：物种锁 + 基因命名规范表 + ID/注释库配对 + 口径三连与伪重复 + 外推三闸（含与 clusterprofiler-skill `cp_lint` / seurat-sc `sc_lint` 的分工）** |
 | `references/20-tool-mode.md` | **工具调用模式：链断裂/副作用重复/凭印象改/目标漂移/结果误读 五类"忘了"的症状表 + 免责字段 + 与 claim_lint/hardcheck/dep_guard 的分工** |
 | `references/09-anti-patterns.md` | 反模式 + 交付前自检表 |
 | `references/10-metrics-regression.md` | 度量指标 + 回归集建设 |

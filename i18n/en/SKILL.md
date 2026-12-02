@@ -324,7 +324,7 @@ goal drift / result misreading). None substitutes for another; run all before de
 | `references/16-model-adaptation.md` | Model tiers: strong models self-check, weak models use scripts; vendor mechanisms |
 | `references/17-vendor-and-induction.md` | **Vendor official approaches (OpenAI/Anthropic, first-party) + sycophancy-induced hallucination + self-consistency ceiling + detector-permission tiers + per-tier playbook** |
 | `references/18-math-mode.md` | **Math mode: four error layers and their treatments + forced deterministic engine + two-layer semantic groundedness check + ill-posed abstain/clarify gate + de-anchoring** |
-| `references/19-bio-mode.md` | **Biomedical mode: species lock + gene naming tables + ID/annotation pairing + statistic nomenclature + extrapolation gates (incl. division of labour with cp_lint/sc_lint)** |
+| `references/19-bio-mode.md` | **Biomedical mode: species lock + gene naming tables + ID/annotation pairing + statistic nomenclature + extrapolation gates (incl. division of labour with clusterprofiler-skill `cp_lint` / seurat-sc `sc_lint`)** |
 | `references/20-tool-mode.md` | **Tool-call mode: five "forgot" failure families (broken chain / duplicated side effects / editing from memory / goal drift / result misreading) + exemption fields + division of labour with claim_lint/hardcheck/dep_guard** |
 
 License & attribution: `LICENSE` (MIT) · `NOTICE` · `ATTRIBUTIONS.md` (sources, licenses, primary/secondary tagging) · `CITATION.cff`.
