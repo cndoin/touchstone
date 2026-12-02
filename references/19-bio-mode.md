@@ -33,7 +33,7 @@
 
 | 层 | 症状 | 本质 | 可判定性 | 治法 | 谁来做 |
 |---|---|---|---|---|---|
-| **① API / 函数层** | `enrichGO2()`、`RunWNN()`、`dotplot(split=)` | 函数名参数名不存在 | **100%** | 对 NAMESPACE 白名单做静态校验 | **已有**：`cp_lint.py` / `sc_lint.py` |
+| **① API / 函数层** | `enrichGO2()`、`RunWNN()`、`dotplot(split=)` | 函数名参数名不存在 | **100%** | 对 NAMESPACE 白名单做静态校验 | **已有**：`clusterprofiler-skill` 的 `tools/cp_lint`、`seurat-sc` 的 `tools/sc_lint` |
 | **② 生物实体层** | 编造基因符号；人鼠基因大小写混用 | 命名规范被无视 | 高（格式可判） | 物种锁 + 命名规范校验 | `bio_guard.py --only species,gene` |
 | **③ 标识符层** | SYMBOL/ENSEMBL/ENTREZID 混用；OrgDb 与物种不配 | ID 体系边界被抹掉 | 高（前缀可判） | ID 体系识别 + 配对表 | `bio_guard.py --only id,orgdb` |
 | **④ 注释术语层** | KEGG 用学名、WikiPathways 用代码；通路 ID 与名对不上 | 两套命名体系混用 | 中-高 | 体系配对校验 | `bio_guard.py --only orgdb` |
@@ -321,13 +321,13 @@ python3 scripts/bio_guard.py --root . --exclude 'references/*' --exclude 'docs/*
 **正确的调用顺序**（三层闸门都要过，顺序不能反）：
 
 ```
-[1] 技能层  → cp_lint.py / sc_lint.py      （函数名参数名对不对）
+[1] 技能层  → cp_lint / sc_lint（属 clusterprofiler-skill / seurat-sc，非本套件）      （函数名参数名对不对）
 [2] 通用层  → hardcheck.py                  （PMID / DOI / 路径 / 版本是否存在）
 [3] 领域层  → bio_guard.py                  （物种 / ID / 口径 / 结论边界）  ← 本章
 [闸] 交付前 → claim_lint.py                 （输出契约）
 ```
 
-**第 1 层查不出来第 3 层的问题**：`cp_lint.py` 会让 `enrichKEGG(organism="Homo sapiens")` 通过
+**第 1 层查不出来第 3 层的问题**：`cp_lint` 会让 `enrichKEGG(organism="Homo sapiens")` 通过
 （参数名合法、类型合法），但它是**语义错误**——这是 `bio_guard.py --only orgdb` 的活。
 反过来，`bio_guard.py` 查不出 `enrichGO2()`。**两层都要跑。**
 
@@ -366,7 +366,7 @@ python3 scripts/bio_guard.py --root . --exclude 'references/*' --exclude 'docs/*
 - [ ] 每条主要结论**填得满适用范围模板**吗？
 - [ ] **外推三闸**（体外→体内 / 动物→人 / 相关→因果）有跨越的都标注了吗？
 - [ ] **PMID / DOI** 都过 `hardcheck.py` 了吗（不是"格式看着对"）？
-- [ ] `cp_lint.py` / `sc_lint.py` 跑了吗？error 归零了吗？
+- [ ] `cp_lint` / `sc_lint`（clusterprofiler-skill / seurat-sc）跑了吗？error 归零了吗？
 - [ ] `bio_guard.py` 跑了吗？fail 归零了吗？
 
 ---

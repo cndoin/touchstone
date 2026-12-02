@@ -4,7 +4,7 @@
 """bio_guard.py —— 生物医学分析声明核查（19-bio-mode 闸门）
 
 它**不**判断"基因是否真实存在""通路 ID 与名称是否对应""数值算得对不对"——
-前两者要查数据库，后者已由 hardcheck.py / cp_lint.py / sc_lint.py 覆盖。
+前两者要查数据库，后者已由 hardcheck.py 与 clusterprofiler-skill / seurat-sc 的 lint 覆盖。
 它只保证一件事：**格式与口径层面没有幻觉**。
 
 八个检查器（详见 references/19-bio-mode.md 第 5 节）：

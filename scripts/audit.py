@@ -35,20 +35,37 @@ sys.path.insert(0, HERE)
 from _common import ArgParser, _force_utf8  # noqa: E402
 ALLOWED_EXIT = {0, 1, 3}
 
-try:
-    STDLIB = set(sys.stdlib_module_names)  # Python 3.10+
-except AttributeError:
-    STDLIB = {
-        "argparse", "ast", "base64", "bisect", "calendar", "collections", "concurrent",
-        "contextlib", "csv", "ctypes", "dataclasses", "datetime", "difflib", "enum",
-        "filecmp", "fnmatch", "functools", "getpass", "glob", "hashlib", "heapq", "hmac",
-        "importlib", "io", "itertools", "json", "logging", "math", "os", "pathlib", "pickle", "platform",
-        "pprint", "py_compile", "queue", "random", "re", "shlex", "shutil", "signal", "socket",
-        "sqlite3", "ssl", "stat", "string", "subprocess", "sys", "tempfile", "textwrap",
-        "threading", "time", "traceback", "typing", "unicodedata", "urllib", "uuid",
-        "warnings", "weakref", "xml", "zipfile", "zlib", "email", "http", "copy",
-        "operator", "secrets", "struct", "tarfile", "types",
-    }
+def _stdlib_modules():
+    """标准库模块名集合，3.8 上也必须准确。
+
+    Python 3.10+ 直接用 sys.stdlib_module_names。3.9 及更早没有这个属性，
+    因此改为"枚举标准库目录 + 内置模块"，而不是维护一份手写清单。
+
+    手写清单一定会漏：本文件此前漏了 tokenize，于是 `audit --json` 在
+    py3.8 上把标准库 tokenize 判成第三方依赖，把整条 CI 变红。枚举的
+    好处是随解释器版本自动准确，不再依赖人去补列表。
+    """
+    names = getattr(sys, "stdlib_module_names", None)
+    if names is not None:  # Python 3.10+
+        return set(names)
+
+    # Python <= 3.9：内置 + 标准库目录下所有模块名（含包）。
+    found = set(sys.builtin_module_names)
+    stdlib_dir = os.path.dirname(os.__file__)
+    try:
+        for entry in os.listdir(stdlib_dir):
+            full = os.path.join(stdlib_dir, entry)
+            if entry.endswith(".py"):
+                found.add(entry[:-3])
+            elif os.path.isdir(full) and not entry.startswith("site-packages"):
+                found.add(entry)
+    except OSError:  # noqa: BLE001  目录不可读时退回内置模块，审计继续跑
+        pass
+    # dynload / test 等目录里的内容也会被当成模块名，不影响判定保守性
+    return found
+
+
+STDLIB = _stdlib_modules()
 
 LOCAL_MODULES = {"_common"}
 
