@@ -40,6 +40,7 @@ import json
 import os
 import re
 import sys
+from collections import deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -260,28 +261,40 @@ def _brief_ints(nums, cap=8):
 
 
 def check_closure(recs, path, cfg):
-    """started 之后必须有同一 target 的终态 —— 开了头没下文。"""
-    out = []
+    """started 与后续同工具、同目标的终态一对一配对。
+
+    无 target 的旧记录只能按同一工具回退配对；不能把同一条终态
+    重复拿来为多次 started 作证。没有调用 ID 时，同键按 FIFO 匹配，
+    只证明记录结构闭合，不证明真实运行的身份。
+    """
+    pending = {}
     for i, r in enumerate(recs):
-        if not isinstance(r, dict) or r.get("status") != S_STARTED:
+        if not isinstance(r, dict):
             continue
-        tgt = _low(r.get("target"))
+        status = r.get("status")
+        if status != S_STARTED and status not in TERMINAL:
+            continue
         tool = _low(r.get("tool"))
-        closed = False
-        for j in range(i + 1, len(recs)):
-            o = recs[j]
-            if not isinstance(o, dict) or o.get("status") not in TERMINAL:
-                continue
-            same = _low(o.get("target")) == tgt if tgt else _low(o.get("tool")) == tool
-            if same:
-                closed = True
-                break
-        if not closed:
-            out.append(make_result(
-                "closure", _label(path, r, i), FAIL,
-                "status=started 之后没有终态记录 —— 这次调用开了头就没下文，"
-                "正是「调到一半忘了」的典型症状",
-                "tool=%s target=%s" % (r.get("tool"), r.get("target"))))
+        tgt = _low(r.get("target"))
+        key = (tool, tgt)
+        if status == S_STARTED:
+            pending.setdefault(key, deque()).append(i)
+        else:
+            # 精确目标优先，无目标记录仅作为兼容回退。
+            queue = pending.get(key)
+            if not queue and tgt:
+                queue = pending.get((tool, ""))
+            if queue:
+                queue.popleft()
+
+    out = []
+    for i in sorted(idx for queue in pending.values() for idx in queue):
+        r = recs[i]
+        out.append(make_result(
+            "closure", _label(path, r, i), FAIL,
+            "status=started 之后没有同工具/目标的一对一终态记录 —— "
+            "这次调用开了头就没下文，正是「调到一半忘了」的典型症状",
+            "tool=%s target=%s" % (r.get("tool"), r.get("target"))))
     return out
 
 

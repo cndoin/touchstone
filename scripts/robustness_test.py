@@ -464,6 +464,49 @@ def test_tool_guard(res, tmp, paths):
     check(res, g, "seq 类型错 / status 枚举错 / consumes 非数组 → schema 拦",
           *run("tool_guard.py", ["--file", badfields, "--json"]), expect_exit=1)
 
+    # 闭环必须按真实调用一对一配对。此处独立运行 closure，避免其它规则遮蔽漏报。
+    def _rec(seq, tool, status, target=None):
+        record = {"seq": seq, "tool": tool, "status": status}
+        if target is not None:
+            record["target"] = target
+        return record
+
+    cases = [
+        ("同目标不同工具不能闭环", [_rec(1, "read", "started", "a"),
+                                    _rec(2, "get", "ok", "a")], [1]),
+        ("一个终态不能闭环两次 started", [_rec(1, "read", "started", "a"),
+                                         _rec(2, "read", "started", "a"),
+                                         _rec(3, "read", "ok", "a")], [2]),
+        ("两次调用各有终态", [_rec(1, "read", "started", "a"),
+                              _rec(2, "read", "started", "a"),
+                              _rec(3, "read", "ok", "a"),
+                              _rec(4, "Read", "aborted", "A")], []),
+        ("无目标旧记录兼容", [_rec(1, "read", "started"),
+                              _rec(2, "read", "ok", "a")], []),
+        ("精确目标优先，兼容无目标记录", [_rec(1, "read", "started"),
+                                      _rec(2, "read", "started", "a"),
+                                      _rec(3, "read", "ok", "a"),
+                                      _rec(4, "read", "fail", "b")], []),
+        ("不同目标不能闭环", [_rec(1, "read", "started", "a"),
+                              _rec(2, "read", "ok", "b")], [1]),
+        ("终态早于 started 不能闭环", [_rec(1, "read", "ok", "a"),
+                                     _rec(2, "read", "started", "a")], [2]),
+    ]
+    for i, (name, trace, expected_open) in enumerate(cases):
+        file = _w("closure-contract-%d.json" % i, json.dumps({"trace": trace}))
+        rc, out, err = run("tool_guard.py", ["--file", file, "--only", "closure", "--json"])
+        try:
+            payload = json.loads(out)
+            actual_open = [int(row["target"].rsplit("#seq=", 1)[1])
+                           for row in payload["results"] if row["status"] == "fail"]
+            ok = (rc == (1 if expected_open else 0) and actual_open == expected_open
+                  and payload["summary"]["fail"] == len(expected_open)
+                  and "Traceback" not in err)
+            detail = "exit=%s 未闭环=%s 期望=%s" % (rc, actual_open, expected_open)
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            ok, detail = False, str(exc)
+        res.add(g, "闭环契约：" + name, ok, detail)
+
     # 超长单行（100k 字符 target）不崩
     long_t = _w("long.json", '{"trace": [{"seq": 1, "tool": "write", '
                 '"target": "%s", "status": "ok", "creates": true}]}' % ("x" * 100000))

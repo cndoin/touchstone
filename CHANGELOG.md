@@ -10,8 +10,8 @@
 
 - 修复 confirmed 闸门假阳性：明确非独立来源、非法 independent 值和缺失或空白 ref 不计为独立源；反证标记必须是 JSON 布尔 true。
 - 兼容旧契约缺省 independent 的来源；hearsay 的有效二手来源仍能计入有源声明。语义独立性仍需人工核查。
-- 补充 9 条真实 CLI 边界回归，更新测试数量说明。完整本地验收目标：
-  `selftest.py` 118/118、`robustness_test.py` 102/102、`stability_test.py` 104/104（CI 模式 102 条）。
+- 补充 9 条真实 CLI 边界回归；另修复工具调用闭环的终态复用和跨工具误配，增加 7 条 CLI 回归。更新测试数量说明。完整本地验收目标：
+  `selftest.py` 118/118、`robustness_test.py` 109/109、`stability_test.py` 104/104（CI 模式 102 条）。
 
 ---
 
