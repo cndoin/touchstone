@@ -167,7 +167,7 @@ def group_b(good_claims):
     rec("B", "claim_lint 16 次并发全部返回 0", set(rcs) == {0},
         "rcs=%s" % sorted(set(map(str, rcs))))
 
-    # 并发写账本：验证原子写真的原子（不能产出半截 JSON）
+    # 并发写账本：不仅 JSON 可读，还必须保留每个成功操作、唯一 ID。
     ledger_dir = os.path.join(tmp, "ledger_race")
     os.makedirs(ledger_dir, exist_ok=True)
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -175,17 +175,64 @@ def group_b(good_claims):
                                 "--subject", "k%d" % i, "--value", "v%d" % i,
                                 "--source", "x#1"], cwd=ledger_dir)
                 for i in range(16)]
-        rcs = [f.result()[0] for f in futs]
+        outcomes = [f.result() for f in futs]
+    rcs = [r[0] for r in outcomes]
     lp = os.path.join(ledger_dir, ".touchstone", "ledger.json")
-    ok_json = False
-    if os.path.exists(lp):
+    entries = []
+    parse_error = ""
+    try:
+        with open(lp, encoding="utf-8") as fh:
+            entries = json.load(fh)["entries"]
+        complete = (len(entries) == 16 and
+                    {e["subject"] for e in entries} == {"k%d" % i for i in range(16)} and
+                    {e["id"] for e in entries} == set(range(1, 17)) and
+                    {(e["subject"], e["value"]) for e in entries} ==
+                    {("k%d" % i, "v%d" % i) for i in range(16)})
+    except (OSError, ValueError, KeyError, TypeError) as ex:
+        complete = False
+        parse_error = str(ex)
+    concurrent_add_ok = set(rcs) == {0} and complete
+    mixed_ok, mixed_detail = False, "skipped after failed add batch"
+    if concurrent_add_ok:
+        # The same lock must cover remove and check --fix, or they could still
+        # overwrite an add. No command verifier is executed: the stale fact
+        # references only an intentionally absent fixture file.
+        seeded = run([S("ledger.py"), "add", "--kind", "fact",
+                      "--subject", "stale-fixture", "--value", "test",
+                      "--verify-file", "intentionally-missing-fixture"], cwd=ledger_dir)
+        removed = {e["subject"] for e in entries if e["id"] <= 4}
+        additions = {"extra%d" % i for i in range(8)}
+        commands = [
+            ([S("ledger.py"), "remove", "--id", str(i)], 0) for i in range(1, 5)
+        ] + [
+            ([S("ledger.py"), "add", "--kind", "fact", "--subject", name,
+              "--value", name], 0) for name in sorted(additions)
+        ] + [
+            ([S("ledger.py"), "check", "--fix"], 1)
+        ]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            mixed = [ex.submit(run, args, cwd=ledger_dir) for args, _ in commands]
+            mixed_outcomes = [f.result() for f in mixed]
         try:
             with open(lp, encoding="utf-8") as fh:
-                ok_json = isinstance(json.load(fh), (list, dict))
-        except Exception:
-            ok_json = False
-    rec("B", "ledger 并发 16 写后 JSON 仍可解析（原子写）", ok_json,
-        "rcs=%s exists=%s" % (sorted(set(map(str, rcs))), os.path.exists(lp)))
+                mixed_entries = json.load(fh)["entries"]
+            expected_subjects = ({"k%d" % i for i in range(16)} - removed) | additions | {"stale-fixture"}
+            actual_subjects = {e["subject"] for e in mixed_entries}
+            ids = {e["id"] for e in mixed_entries}
+            stale = [e for e in mixed_entries if e["subject"] == "stale-fixture"]
+            mixed_ok = (seeded[0] == 0 and
+                        all(r[0] == cmd[1] for r, cmd in zip(mixed_outcomes, commands)) and
+                        len(mixed_entries) == len(expected_subjects) == len(ids) and
+                        actual_subjects == expected_subjects and
+                        len(stale) == 1 and stale[0]["status"] == "stale")
+            mixed_detail = "rcs=%s entries=%s" % ([r[0] for r in mixed_outcomes], len(mixed_entries))
+        except (OSError, ValueError, KeyError, TypeError) as ex:
+            mixed_detail = str(ex)
+    rec("B", "ledger 并发 16 写与混合修改记录完整（原子事务）",
+        concurrent_add_ok and mixed_ok,
+        "rcs=%s entries=%s parse=%s stderr=%s mixed=%s" %
+        (sorted(set(map(str, rcs))), len(entries), parse_error,
+         [r[2][:200] for r in outcomes if r[0] != 0], mixed_detail))
 
 
 # ---------------------------------------------------------------------------
