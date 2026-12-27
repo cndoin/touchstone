@@ -235,20 +235,29 @@ def lint_document(doc, min_level):
                     "硬核查未全过：%s = %s（未通过项对应的声明必须删除或降级）" % (key, val),
                     "hard_checks")
 
-    # 执行声明
-    execs = doc.get("execution_claims") or []
+    # 执行声明：缺省或空数组允许；显式非数组不能伪装成无声明。
+    execs = doc.get("execution_claims", [])
+    if not isinstance(execs, list):
+        add(issues, "execution_claims_verified", min_level, "error",
+            "execution_claims 必须是数组", "execution_claims")
+        execs = []
     for i, e in enumerate(execs):
+        path = "execution_claims[%d]" % i
         if not isinstance(e, dict):
             add(issues, "execution_claims_verified", min_level, "error",
-                "执行声明必须是对象：%r" % (e,), "execution_claims[%d]" % i)
+                "执行声明必须是对象：%r" % (e,), path)
             continue
+        claim = e.get("claim")
+        if not isinstance(claim, str) or not claim.strip():
+            add(issues, "execution_claims_verified", min_level, "error",
+                "claim 必须是非空文本；证据必须对应明确的执行声明", path)
         if e.get("verified") is not True:
             add(issues, "execution_claims_verified", min_level, "error",
-                "声称完成但 verified != true：%r" % e.get("claim"), "execution_claims[%d]" % i)
-        elif not (e.get("evidence") or "").strip():
+                "声称完成但 verified != true：%r" % claim, path)
+        elif not isinstance(e.get("evidence"), str) or not e["evidence"].strip():
             add(issues, "execution_claims_verified", min_level, "error",
-                "verified=true 但没有 evidence（工具输出/命令回执），自报状态不是证据",
-                "execution_claims[%d]" % i)
+                "verified=true 但没有非空文本 evidence（工具输出/命令回执），自报状态不是证据",
+                path)
 
     # 风险路由
     if risk == "L2":

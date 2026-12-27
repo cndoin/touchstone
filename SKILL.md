@@ -221,7 +221,7 @@ $PY scripts/model_profile.py --model gpt-4o-mini --net off --json
 
 # 自检（三套，换环境 / 升级 / 发版后跑）
 python3 scripts/selftest.py           # 118 条快速冒烟，秒级
-python3 scripts/robustness_test.py    # 109 条深度：边界/异常/并发/性能/幂等
+python3 scripts/robustness_test.py    # 119 条深度：边界/异常/并发/性能/幂等
 python3 scripts/stability_test.py     # 104 条工程一致性：编译/幂等/并发/fuzz/环境/文档与版本/安装同步
 ```
 

@@ -302,6 +302,42 @@ def test_claim_lint(res, tmp, paths):
             ok, detail = False, str(exc)
         res.add(g, "来源契约：" + name, ok, detail)
 
+    # 执行声明的结构契约：两个入口都验证同一份合成声明，hook 使用隔离计数。
+    valid = {"claim": "synthetic completed task", "verified": True, "evidence": "synthetic output"}
+    exec_cases = [
+        ("缺失字段允许无执行声明", {}, False),
+        ("空数组允许无执行声明", {"execution_claims": []}, False),
+        ("空对象不是数组", {"execution_claims": {}}, True),
+        ("布尔不是数组", {"execution_claims": False}, True),
+        ("null 不是数组", {"execution_claims": None}, True),
+        ("证据没有对应声明", {"execution_claims": [{"verified": True, "evidence": "synthetic output"}]}, True),
+        ("空白声明", {"execution_claims": [dict(valid, claim="  ")]}, True),
+        ("非文本声明", {"execution_claims": [dict(valid, claim=123)]}, True),
+        ("非文本证据", {"execution_claims": [dict(valid, evidence=42)]}, True),
+        ("完整结构仍允许", {"execution_claims": [valid]}, False),
+    ]
+    hook = os.path.join(ROOT, "adapters", "claude-code", "hooks", "verify_gate.py")
+    for i, (name, fields, blocked) in enumerate(exec_cases):
+        work = os.path.join(tmp, "exec-contract-%d" % i)
+        os.makedirs(os.path.join(work, ".touchstone"), exist_ok=True)
+        fixture = os.path.join(work, ".touchstone", "execution_claims.json")
+        with open(fixture, "w", encoding="utf-8") as f:
+            json.dump(dict({"claims": []}, **fields), f)
+        code, out, err = run("claim_lint.py", ["--input", fixture, "--min-level", "L2", "--json"])
+        hook_code, hook_out, hook_err = run_hooks(hook, json.dumps({"cwd": work}))
+        try:
+            payload = json.loads(out)
+            rules = {issue["rule"] for issue in payload["errors"]}
+            expected = {"execution_claims_verified"} if blocked else set()
+            ok = (code == (1 if blocked else 0) and
+                  payload["gate"] == ("BLOCKED" if blocked else "PASSED") and
+                  rules == expected and hook_code == (2 if blocked else 0) and
+                  "Traceback" not in err and "Traceback" not in hook_err)
+            detail = "CLI=%s gate=%s rules=%s hook=%s" % (code, payload["gate"], sorted(rules), hook_code)
+        except (ValueError, TypeError, KeyError) as exc:
+            ok, detail = False, "CLI=%s hook=%s %s" % (code, hook_code, exc)
+        res.add(g, "执行声明双入口：" + name, ok, detail)
+
 
 def test_ledger(res, tmp):
     g = "ledger"
