@@ -23,7 +23,7 @@
 
 ```bash
 python3 scripts/selftest.py          # 快速冒烟（118 条，秒级）
-python3 scripts/robustness_test.py   # 深度健壮性（93 条）
+python3 scripts/robustness_test.py   # 深度健壮性（133 条）
 python3 scripts/stability_test.py    # 工程一致性（104 条，含文档/版本/安装同步）
 python3 scripts/audit.py --strict    # 开源合规审计（WARN 也算失败）
 

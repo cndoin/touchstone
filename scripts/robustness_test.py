@@ -262,6 +262,82 @@ def test_claim_lint(res, tmp, paths):
           *run("claim_lint.py", ["--input", os.path.join(ROOT, "examples", "claims-good.json"),
                                  "--strict-warn", "--json"]), need_json=True)
 
+    # confirmed 的来源契约：闸门原因及返回码都要检查，而非仅检查不崩溃。
+    primary = {"type": "doc", "ref": "Primary A", "independent": True}
+    secondary = {"type": "doc", "ref": "Secondary B", "independent": False}
+    legacy = {"type": "doc", "ref": "Primary C"}
+    cases = [
+        ("两条二手源", "confirmed", [dict(secondary, ref="Secondary A"), secondary],
+         True, "confirmed_two_sources"),
+        ("一手加二手", "confirmed", [primary, secondary], True, "confirmed_two_sources"),
+        ("缺 ref 仅 type/quote", "confirmed", [primary, {"type": "doc", "quote": "x"}],
+         True, "confirmed_two_sources"),
+        ("空白 ref", "confirmed", [primary, {"type": "doc", "ref": "  "}],
+         True, "confirmed_two_sources"),
+        ("字符串 independent", "confirmed", [primary, dict(secondary, independent="true")],
+         True, "confirmed_two_sources"),
+        ("重复 ref 大小写/空白", "confirmed", [primary, dict(primary, ref=" primary a ")],
+         True, "confirmed_two_sources"),
+        ("字符串反证标记", "confirmed", [primary, legacy], "false",
+         "confirmed_counter_evidence"),
+        ("两条合规来源含旧契约缺省", "confirmed", [primary, legacy], True, None),
+        ("hearsay 点名二手源", "hearsay", [secondary], False, None),
+    ]
+    for i, (name, label, sources, counter, rule) in enumerate(cases):
+        fixture = os.path.join(tmp, "source-contract-%d.json" % i)
+        with open(fixture, "w", encoding="utf-8") as f:
+            json.dump({"claims": [{"text": "synthetic claim", "label": label,
+                                   "sources": sources, "counter_evidence_checked": counter}]}, f)
+        code, out, err = run("claim_lint.py", ["--input", fixture, "--min-level", "L2", "--json"])
+        try:
+            payload = json.loads(out)
+            expected_rules = {rule} if rule else set()
+            actual_rules = {issue["rule"] for issue in payload["errors"]}
+            ok = (code == (1 if rule else 0) and
+                  payload["gate"] == ("BLOCKED" if rule else "PASSED") and
+                  actual_rules == expected_rules and
+                  payload["stats"]["with_sources"] == 1 and "Traceback" not in err)
+            detail = "exit=%s gate=%s rules=%s" % (code, payload["gate"], sorted(actual_rules))
+        except (ValueError, TypeError, KeyError) as exc:
+            ok, detail = False, str(exc)
+        res.add(g, "来源契约：" + name, ok, detail)
+
+    # 执行声明的结构契约：两个入口都验证同一份合成声明，hook 使用隔离计数。
+    valid = {"claim": "synthetic completed task", "verified": True, "evidence": "synthetic output"}
+    exec_cases = [
+        ("缺失字段允许无执行声明", {}, False),
+        ("空数组允许无执行声明", {"execution_claims": []}, False),
+        ("空对象不是数组", {"execution_claims": {}}, True),
+        ("布尔不是数组", {"execution_claims": False}, True),
+        ("null 不是数组", {"execution_claims": None}, True),
+        ("证据没有对应声明", {"execution_claims": [{"verified": True, "evidence": "synthetic output"}]}, True),
+        ("空白声明", {"execution_claims": [dict(valid, claim="  ")]}, True),
+        ("非文本声明", {"execution_claims": [dict(valid, claim=123)]}, True),
+        ("非文本证据", {"execution_claims": [dict(valid, evidence=42)]}, True),
+        ("完整结构仍允许", {"execution_claims": [valid]}, False),
+    ]
+    hook = os.path.join(ROOT, "adapters", "claude-code", "hooks", "verify_gate.py")
+    for i, (name, fields, blocked) in enumerate(exec_cases):
+        work = os.path.join(tmp, "exec-contract-%d" % i)
+        os.makedirs(os.path.join(work, ".touchstone"), exist_ok=True)
+        fixture = os.path.join(work, ".touchstone", "execution_claims.json")
+        with open(fixture, "w", encoding="utf-8") as f:
+            json.dump(dict({"claims": []}, **fields), f)
+        code, out, err = run("claim_lint.py", ["--input", fixture, "--min-level", "L2", "--json"])
+        hook_code, hook_out, hook_err = run_hooks(hook, json.dumps({"cwd": work}))
+        try:
+            payload = json.loads(out)
+            rules = {issue["rule"] for issue in payload["errors"]}
+            expected = {"execution_claims_verified"} if blocked else set()
+            ok = (code == (1 if blocked else 0) and
+                  payload["gate"] == ("BLOCKED" if blocked else "PASSED") and
+                  rules == expected and hook_code == (2 if blocked else 0) and
+                  "Traceback" not in err and "Traceback" not in hook_err)
+            detail = "CLI=%s gate=%s rules=%s hook=%s" % (code, payload["gate"], sorted(rules), hook_code)
+        except (ValueError, TypeError, KeyError) as exc:
+            ok, detail = False, "CLI=%s hook=%s %s" % (code, hook_code, exc)
+        res.add(g, "执行声明双入口：" + name, ok, detail)
+
 
 def test_ledger(res, tmp):
     g = "ledger"
@@ -424,6 +500,76 @@ def test_tool_guard(res, tmp, paths):
     check(res, g, "seq 类型错 / status 枚举错 / consumes 非数组 → schema 拦",
           *run("tool_guard.py", ["--file", badfields, "--json"]), expect_exit=1)
 
+    # 闭环必须按真实调用一对一配对。此处独立运行 closure，避免其它规则遮蔽漏报。
+    def _rec(seq, tool, status, target=None):
+        record = {"seq": seq, "tool": tool, "status": status}
+        if target is not None:
+            record["target"] = target
+        return record
+
+    cases = [
+        ("同目标不同工具不能闭环", [_rec(1, "read", "started", "a"),
+                                    _rec(2, "get", "ok", "a")], [1]),
+        ("一个终态不能闭环两次 started", [_rec(1, "read", "started", "a"),
+                                         _rec(2, "read", "started", "a"),
+                                         _rec(3, "read", "ok", "a")], [2]),
+        ("两次调用各有终态", [_rec(1, "read", "started", "a"),
+                              _rec(2, "read", "started", "a"),
+                              _rec(3, "read", "ok", "a"),
+                              _rec(4, "Read", "aborted", "A")], []),
+        ("无目标旧记录兼容", [_rec(1, "read", "started"),
+                              _rec(2, "read", "ok", "a")], []),
+        ("精确目标优先，兼容无目标记录", [_rec(1, "read", "started"),
+                                      _rec(2, "read", "started", "a"),
+                                      _rec(3, "read", "ok", "a"),
+                                      _rec(4, "read", "fail", "b")], []),
+        ("不同目标不能闭环", [_rec(1, "read", "started", "a"),
+                              _rec(2, "read", "ok", "b")], [1]),
+        ("终态早于 started 不能闭环", [_rec(1, "read", "ok", "a"),
+                                     _rec(2, "read", "started", "a")], [2]),
+    ]
+    for i, (name, trace, expected_open) in enumerate(cases):
+        file = _w("closure-contract-%d.json" % i, json.dumps({"trace": trace}))
+        rc, out, err = run("tool_guard.py", ["--file", file, "--only", "closure", "--json"])
+        try:
+            payload = json.loads(out)
+            actual_open = [int(row["target"].rsplit("#seq=", 1)[1])
+                           for row in payload["results"] if row["status"] == "fail"]
+            ok = (rc == (1 if expected_open else 0) and actual_open == expected_open
+                  and payload["summary"]["fail"] == len(expected_open)
+                  and "Traceback" not in err)
+            detail = "exit=%s 未闭环=%s 期望=%s" % (rc, actual_open, expected_open)
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            ok, detail = False, str(exc)
+        res.add(g, "闭环契约：" + name, ok, detail)
+
+    # A successful precondition must be established by a successful call.
+    for status in ("fail", "skipped", "aborted", "ok"):
+        read = {"seq": 1, "tool": "read", "target": "a", "status": status,
+                "exit_code": 1 if status == "fail" else 0}
+        save = {"seq": 3, "tool": "save", "status": status,
+                "exit_code": 1 if status == "fail" else 0}
+        # Two separate traces avoid the successful edit itself satisfying save.
+        for name, trace in (
+                ("read", [read, _rec(2, "edit", "ok", "a")]),
+                ("save", [{**save, "seq": 1}, _rec(2, "push", "ok", "branch")])):
+            file = _w("precondition-%s-%s.json" % (name, status), json.dumps(trace))
+            check(res, g, "前置契约：%s %s" % (name, status),
+                  *run("tool_guard.py", ["--file", file, "--only", "prereq", "--json"]),
+                  expect_exit=0 if status == "ok" else 1, need_json=True)
+
+    for name, partial, trace, expected in (
+            ("valid", False, [dict(_rec(1, "read", "ok", "a")),
+                              dict(_rec(2, "read", "ok", "b"), consumes=[1])], 0),
+            ("future", False, [dict(_rec(1, "read", "ok", "a"), consumes=[2]),
+                               _rec(2, "read", "ok", "b")], 1),
+            ("self", False, [dict(_rec(1, "read", "ok", "a"), consumes=[1])], 1),
+            ("missing", True, [dict(_rec(2, "read", "ok", "a"), consumes=[1])], 2)):
+        file = _w("consumes-%s.json" % name, json.dumps({"partial": partial, "trace": trace}))
+        check(res, g, "前置序号契约：" + name,
+              *run("tool_guard.py", ["--file", file, "--only", "order", "--json"]),
+              expect_exit=expected, need_json=True)
+
     # 超长单行（100k 字符 target）不崩
     long_t = _w("long.json", '{"trace": [{"seq": 1, "tool": "write", '
                 '"target": "%s", "status": "ok", "creates": true}]}' % ("x" * 100000))
@@ -488,6 +634,29 @@ def test_pipeline(res, tmp, paths):
     check(res, g, "全量（含依赖检查）→ 不崩",
           *run("pipeline.py", ["--root", paths["npm"], "--checks", paths["batch"],
                                "--offline", "--json"]), need_json=True)
+
+
+    # Report output failure must never be a successful pipeline invocation.
+    trace_path = os.path.join(tmp, "report-trace.json")
+    with open(trace_path, "w", encoding="utf-8") as f:
+        json.dump([{"seq": 1, "tool": "read", "status": "ok", "target": "example"}], f)
+    report_path = os.path.join(tmp, "report.json")
+    args = ["--root", paths["enc"], "--no-deps", "--offline", "--trace", trace_path, "--json"]
+    for name, destination, expected in (("valid", report_path, 0), ("directory", tmp, 3)):
+        rc, out, stderr = run("pipeline.py", args + ["--report", destination])
+        try:
+            data = json.loads(out)
+            ok = (rc == expected and "Traceback" not in stderr and
+                  data["verdict"] == ("PASSED" if expected == 0 else "ERROR"))
+            if expected == 0:
+                with open(destination, encoding="utf-8") as f:
+                    ok = ok and data == json.load(f)
+            else:
+                ok = ok and bool(data.get("report_error"))
+            detail = "exit=%d verdict=%s" % (rc, data["verdict"])
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            ok, detail = False, str(exc)
+        res.add(g, "报告交付契约：" + name, ok, detail)
 
 
 def test_hooks(res, tmp):

@@ -112,7 +112,7 @@ python3 scripts/regression.py --cases assets/regression-cases.json
 # 8) 快速自检（118 条，秒级；每次改动后跑）
 python3 scripts/selftest.py
 
-# 9) 深度健壮性测试（93 条；发版前 / 换环境后跑）
+# 9) 深度健壮性测试（133 条；发版前 / 换环境后跑）
 python3 scripts/robustness_test.py
 
 # 10) 工程一致性 / 稳定性测试（104 条；发版前跑）
@@ -163,7 +163,7 @@ python3 scripts/stability_test.py
 | | `selftest.py` | `robustness_test.py` | `stability_test.py` |
 |---|---|---|---|
 | 定位 | 快速冒烟 | 深度健壮性 | 工程一致性 |
-| 用例 | 118 条 | 93 条 | 104 条（`--no-install-check` 时 102 条） |
+| 用例 | 118 条 | 133 条 | 104 条（`--no-install-check` 时 102 条） |
 | 覆盖 | 正常路径 + 关键失败路径 | 边界 / 异常 / 编码 / 并发 / 性能 / 幂等 / 极端参数 | 编译 / 幂等 / 并发写 / 垃圾输入 fuzz / 环境（GBK·离线·只读·非 ASCII 路径）/ 文档一致性（版本号 / 铁律条数 / 测试条数 / 引用路径 / 资产合法性）/ 安装目录同步 |
 | 耗时 | 秒级 | 几十秒 | 几分钟（含 16 路并发与 200KB 级输入） |
 | 何时跑 | 每次改动后 | 发版前、换环境后 | 发版前（尤其动过 hook、文档或版本号后） |
@@ -244,7 +244,7 @@ touchstone/
 │   ├── pipeline.py               一键编排：hardcheck → dep_guard → claim_lint（+ bio / trace 可选）
 │   ├── audit.py                  开源合规审计（许可证头 / 零依赖 / 隐私 / 版本一致）
 │   ├── selftest.py               快速自检（118 条，秒级）
-│   ├── robustness_test.py        深度健壮性测试（93 条：边界/异常/并发/性能/幂等）
+│   ├── robustness_test.py        深度健壮性测试（133 条：边界/异常/并发/性能/幂等）
 │   └── stability_test.py         工程一致性测试（104 条：编译/幂等/并发/fuzz/环境/文档一致/安装同步）
 ├── assets/
 │   ├── claim-schema.json         输出契约 JSON Schema

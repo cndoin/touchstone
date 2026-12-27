@@ -104,20 +104,28 @@ def parse_ratio(value):
     return int(m.group(1)), int(m.group(2))
 
 
-def independent_sources(sources):
-    """判定独立源数量：按 ref 去重（同一 ref 的多个引用仍算 1 个）。
+def source_references(sources, independent_only=False):
+    """按有效 ref 去重；confirmed 不计明确非独立或类型非法的来源。
 
-    注意：脚本只能做"字面去重"，无法判断两个源之间是否存在转述关系
-    （博客引博客 = 1 个源）。这类语义独立性需要人工判断，故此处仅做下限拦截。
+    independent 缺省仍兼容旧契约（schema 中非必填），但这不证明一手性。
+    不同 ref 也可能互为转述：语义独立性仍需人工核查。
     """
     refs = set()
-    for s in sources or []:
+    if not isinstance(sources, list):
+        return refs
+    for s in sources:
         if not isinstance(s, dict):
             continue
-        ref = s.get("ref") or s.get("url") or s.get("quote") or s.get("type")
-        if ref:
-            refs.add(str(ref).strip().lower())
-    return len(refs)
+        if independent_only and s.get("independent", True) is not True:
+            continue
+        ref = s.get("ref")
+        if isinstance(ref, str) and ref.strip():
+            refs.add(ref.strip().lower())
+    return refs
+
+
+def independent_sources(sources):
+    return len(source_references(sources, independent_only=True))
 
 
 def lint_claim(claim, idx, min_level, issues):
@@ -135,14 +143,15 @@ def lint_claim(claim, idx, min_level, issues):
         return
 
     sources = claim.get("sources") or []
-    n_src = independent_sources(sources)
+    n_src = len(source_references(sources))
 
     if label == "confirmed":
-        if n_src < 2:
+        n_independent = independent_sources(sources)
+        if n_independent < 2:
             add(issues, "confirmed_two_sources", min_level, "error",
-                "confirmed 需要 >=2 个独立一手源，当前独立源数=%d（注意：博客引博客只算 1 个）" % n_src,
+                "confirmed 需要 >=2 个独立一手源，当前独立源数=%d（注意：博客引博客只算 1 个）" % n_independent,
                 path)
-        if not claim.get("counter_evidence_checked"):
+        if claim.get("counter_evidence_checked") is not True:
             add(issues, "confirmed_counter_evidence", min_level, "error",
                 "confirmed 必须主动找过反证（counter_evidence_checked=true）", path)
 
@@ -226,20 +235,29 @@ def lint_document(doc, min_level):
                     "硬核查未全过：%s = %s（未通过项对应的声明必须删除或降级）" % (key, val),
                     "hard_checks")
 
-    # 执行声明
-    execs = doc.get("execution_claims") or []
+    # 执行声明：缺省或空数组允许；显式非数组不能伪装成无声明。
+    execs = doc.get("execution_claims", [])
+    if not isinstance(execs, list):
+        add(issues, "execution_claims_verified", min_level, "error",
+            "execution_claims 必须是数组", "execution_claims")
+        execs = []
     for i, e in enumerate(execs):
+        path = "execution_claims[%d]" % i
         if not isinstance(e, dict):
             add(issues, "execution_claims_verified", min_level, "error",
-                "执行声明必须是对象：%r" % (e,), "execution_claims[%d]" % i)
+                "执行声明必须是对象：%r" % (e,), path)
             continue
+        claim = e.get("claim")
+        if not isinstance(claim, str) or not claim.strip():
+            add(issues, "execution_claims_verified", min_level, "error",
+                "claim 必须是非空文本；证据必须对应明确的执行声明", path)
         if e.get("verified") is not True:
             add(issues, "execution_claims_verified", min_level, "error",
-                "声称完成但 verified != true：%r" % e.get("claim"), "execution_claims[%d]" % i)
-        elif not (e.get("evidence") or "").strip():
+                "声称完成但 verified != true：%r" % claim, path)
+        elif not isinstance(e.get("evidence"), str) or not e["evidence"].strip():
             add(issues, "execution_claims_verified", min_level, "error",
-                "verified=true 但没有 evidence（工具输出/命令回执），自报状态不是证据",
-                "execution_claims[%d]" % i)
+                "verified=true 但没有非空文本 evidence（工具输出/命令回执），自报状态不是证据",
+                path)
 
     # 风险路由
     if risk == "L2":
@@ -264,7 +282,7 @@ def lint_document(doc, min_level):
         if isinstance(c, dict):
             lab = c.get("label", "?")
             stats["by_label"][lab] = stats["by_label"].get(lab, 0) + 1
-            if independent_sources(c.get("sources")) > 0:
+            if source_references(c.get("sources")):
                 stats["with_sources"] += 1
 
     return issues, stats

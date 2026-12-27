@@ -95,16 +95,23 @@ def collect_problems(cwd, doc):
     """
     problems = []
     notes = []
-    for i, c in enumerate(doc.get("execution_claims") or []):
+    execs = doc.get("execution_claims", [])
+    if not isinstance(execs, list):
+        problems.append("execution_claims 必须是数组")
+        execs = []
+    for i, c in enumerate(execs):
         if not isinstance(c, dict):
             problems.append("execution_claims[%d] 不是对象" % i)
             continue
-        label = c.get("claim") or ("#%d" % i)
+        label = c.get("claim")
+        if not isinstance(label, str) or not label.strip():
+            problems.append("execution_claims[%d] 的 claim 必须是非空文本，证据必须对应明确的执行声明" % i)
+            continue
         if c.get("verified") is not True:
             problems.append("「%s」：verified != true —— 没验证就不能说完成" % label)
             continue
-        if not (c.get("evidence") or "").strip():
-            problems.append("「%s」：verified=true 但没有 evidence（工具输出原文）" % label)
+        if not isinstance(c.get("evidence"), str) or not c["evidence"].strip():
+            problems.append("「%s」：verified=true 但没有非空文本 evidence（工具输出原文）" % label)
         p = c.get("path")
         if p:
             full = p if os.path.isabs(p) else os.path.join(cwd, p)

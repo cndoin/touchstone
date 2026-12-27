@@ -35,6 +35,9 @@
 示例账本见 examples/ledger-example.json（--file 是**全局参数，要放在子命令前面**）：
   python ledger.py --file examples/ledger-example.json list
 
+并发：add/remove/check --fix 使用同路径的持久 .lock 旁路文件与系统锁，
+整个读改写串行化，JSON 原子替换；进程退出自动释放锁，不要手工删除锁文件。
+
 退出码（check）：0=账本与现实一致 1=存在 drift/fail 3=用法错误
 """
 
@@ -45,6 +48,7 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -58,12 +62,42 @@ from _common import (
     err,
     load_json_file,
     load_json_object,
-    write_json_file,
+    atomic_write_json,
 )
 
 DEFAULT_FILE = os.path.join(".touchstone", "ledger.json")
 VALID_KINDS = {"decision", "contract", "convention", "state", "constraint", "fact"}
 VALID_STATUS = {"confirmed", "observed", "assumed", "stale", "unknown"}
+
+
+@contextmanager
+def ledger_write_lock(path):
+    """Serialize a complete load/modify/replace for cooperating local writers.
+
+    Use OS-managed locks on a stable sidecar, never the replaceable JSON inode.
+    A process exit releases the lock; leaving the sidecar in place avoids a
+    second inode being created while another writer still has it open.
+    """
+    lock_path = os.path.realpath(path) + ".lock"
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    with open(lock_path, "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            # The byte range may extend past EOF; no racy initialization
+            # write is required. LK_LOCK retries a busy lock before raising.
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        # Closing the descriptor in all exit paths releases the OS lock.
+        yield
+
+
+def save_ledger(path, data):
+    # Preserve the old writer's symlink-target semantics while making the
+    # replacement atomic. The same real path is used for the sidecar lock.
+    atomic_write_json(os.path.realpath(path), data)
 
 
 def utc_now():
@@ -181,7 +215,7 @@ def cmd_add(args):
         else:
             entry["verify"] = {"type": "command", "cmd": args.verify_cmd}
     entries.append(entry)
-    write_json_file(args.file, data)
+    save_ledger(args.file, data)
     emit({"tool": "ledger.py", "action": "add", "entry": entry}, as_json=args.json,
          human_lines=["[ADD] #%d %s | %s = %s" % (
              entry["id"], entry["kind"], entry["subject"], entry["value"])])
@@ -227,7 +261,7 @@ def cmd_remove(args):
     if len(data["entries"]) == before:
         err("没有 id=%s 的条目" % args.id)
         return EXIT_USAGE
-    write_json_file(args.file, data)
+    save_ledger(args.file, data)
     emit({"tool": "ledger.py", "action": "remove", "id": args.id}, as_json=args.json,
          human_lines=["[REMOVE] #%d 已删除" % args.id])
     return EXIT_OK
@@ -259,7 +293,7 @@ def cmd_check(args):
                         "kind": e.get("kind"), "status": st, "detail": detail})
 
     if args.fix:
-        write_json_file(args.file, data)
+        save_ledger(args.file, data)
 
     stale_count = len([e for e in entries if e.get("status") == "stale"])
     payload = {
@@ -341,6 +375,15 @@ def main(argv=None):
     if not getattr(args, "func", None):
         parser.print_help()
         return EXIT_USAGE
+    # Lock the whole transaction, not just the write: two successful adds
+    # based on the same snapshot could otherwise overwrite each other.
+    if args.cmd in ("add", "remove") or (args.cmd == "check" and args.fix):
+        try:
+            with ledger_write_lock(args.file):
+                return args.func(args)
+        except OSError as e:
+            err("账本写入或锁定失败 (%s): %s" % (args.file, e))
+            return EXIT_USAGE
     return args.func(args)
 
 

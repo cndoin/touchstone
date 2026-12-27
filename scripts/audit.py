@@ -61,7 +61,9 @@ def _stdlib_modules():
                 found.add(entry)
     except OSError:  # noqa: BLE001  目录不可读时退回内置模块，审计继续跑
         pass
-    # dynload / test 等目录里的内容也会被当成模块名，不影响判定保守性
+    # Python 3.8/3.9 没有全平台标准库名集合；这两个文档明确的 OS 专属
+    # 标准库模块仅在相应系统导入。静态审计应承认另一系统的条件分支。
+    found.update({"fcntl", "msvcrt"})
     return found
 
 
