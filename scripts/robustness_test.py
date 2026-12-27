@@ -543,6 +543,33 @@ def test_tool_guard(res, tmp, paths):
             ok, detail = False, str(exc)
         res.add(g, "闭环契约：" + name, ok, detail)
 
+    # A successful precondition must be established by a successful call.
+    for status in ("fail", "skipped", "aborted", "ok"):
+        read = {"seq": 1, "tool": "read", "target": "a", "status": status,
+                "exit_code": 1 if status == "fail" else 0}
+        save = {"seq": 3, "tool": "save", "status": status,
+                "exit_code": 1 if status == "fail" else 0}
+        # Two separate traces avoid the successful edit itself satisfying save.
+        for name, trace in (
+                ("read", [read, _rec(2, "edit", "ok", "a")]),
+                ("save", [{**save, "seq": 1}, _rec(2, "push", "ok", "branch")])):
+            file = _w("precondition-%s-%s.json" % (name, status), json.dumps(trace))
+            check(res, g, "前置契约：%s %s" % (name, status),
+                  *run("tool_guard.py", ["--file", file, "--only", "prereq", "--json"]),
+                  expect_exit=0 if status == "ok" else 1, need_json=True)
+
+    for name, partial, trace, expected in (
+            ("valid", False, [dict(_rec(1, "read", "ok", "a")),
+                              dict(_rec(2, "read", "ok", "b"), consumes=[1])], 0),
+            ("future", False, [dict(_rec(1, "read", "ok", "a"), consumes=[2]),
+                               _rec(2, "read", "ok", "b")], 1),
+            ("self", False, [dict(_rec(1, "read", "ok", "a"), consumes=[1])], 1),
+            ("missing", True, [dict(_rec(2, "read", "ok", "a"), consumes=[1])], 2)):
+        file = _w("consumes-%s.json" % name, json.dumps({"partial": partial, "trace": trace}))
+        check(res, g, "前置序号契约：" + name,
+              *run("tool_guard.py", ["--file", file, "--only", "order", "--json"]),
+              expect_exit=expected, need_json=True)
+
     # 超长单行（100k 字符 target）不崩
     long_t = _w("long.json", '{"trace": [{"seq": 1, "tool": "write", '
                 '"target": "%s", "status": "ok", "creates": true}]}' % ("x" * 100000))
@@ -607,6 +634,29 @@ def test_pipeline(res, tmp, paths):
     check(res, g, "全量（含依赖检查）→ 不崩",
           *run("pipeline.py", ["--root", paths["npm"], "--checks", paths["batch"],
                                "--offline", "--json"]), need_json=True)
+
+
+    # Report output failure must never be a successful pipeline invocation.
+    trace_path = os.path.join(tmp, "report-trace.json")
+    with open(trace_path, "w", encoding="utf-8") as f:
+        json.dump([{"seq": 1, "tool": "read", "status": "ok", "target": "example"}], f)
+    report_path = os.path.join(tmp, "report.json")
+    args = ["--root", paths["enc"], "--no-deps", "--offline", "--trace", trace_path, "--json"]
+    for name, destination, expected in (("valid", report_path, 0), ("directory", tmp, 3)):
+        rc, out, stderr = run("pipeline.py", args + ["--report", destination])
+        try:
+            data = json.loads(out)
+            ok = (rc == expected and "Traceback" not in stderr and
+                  data["verdict"] == ("PASSED" if expected == 0 else "ERROR"))
+            if expected == 0:
+                with open(destination, encoding="utf-8") as f:
+                    ok = ok and data == json.load(f)
+            else:
+                ok = ok and bool(data.get("report_error"))
+            detail = "exit=%d verdict=%s" % (rc, data["verdict"])
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            ok, detail = False, str(exc)
+        res.add(g, "报告交付契约：" + name, ok, detail)
 
 
 def test_hooks(res, tmp):

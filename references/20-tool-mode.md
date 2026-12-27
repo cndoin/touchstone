@@ -92,7 +92,7 @@
 | `goal` | — | 本次任务目标；中途不许悄悄变 |
 | `step` | — | 形如 `2/5` 的进度；总步数不许悄悄变 |
 | `exit_code` / `error` | — | 工具真实回执；与 `status` 必须一致 |
-| `consumes` | — | 本次调用依据了哪几条（通常是前置读取的 `seq`） |
+| `consumes` | — | 本次调用依据的此前记录 `seq`；不得指向自己、未来或不存在的记录（片段缺失前序记录为未验证） |
 
 **三种输入形态都收**：整体 JSON（带 `trace` 数组，可带顶层 `partial`/`goal`）、
 纯 JSON 数组、JSONL（每行一条）。解析失败按**失败**计，不是"没查过"。
@@ -129,7 +129,7 @@ python3 scripts/tool_guard.py --file trace.json --offline --strict
 | `closure` | `started` 之后没有终态 | 调用开了头就丢 |
 | `duplicate` | 非幂等操作同 target 重复 `ok` | 重复推送 |
 | `retry` | 同参数连续失败不换策略 | 撞墙式重试 |
-| `prereq` | 改前未读 / 发前未存 | 凭印象改 |
+| `prereq` | 改前未成功读取 / 发前未成功保存 | 凭印象改；失败或跳过的前置调用不能作证 |
 | `plan` | `goal` / 步骤总数中途变 | 目标漂移 |
 | `result` | `ok` 却 `exit_code≠0` 或带 `error` | 失败被记成成功 |
 

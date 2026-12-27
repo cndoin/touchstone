@@ -36,7 +36,7 @@ grep -n "$VER" VERSION SKILL.md i18n/en/SKILL.md CHANGELOG.md CITATION.cff
 ```bash
 # 1. 三套测试全绿
 python scripts/selftest.py          # 118/118
-python scripts/robustness_test.py   # 119/119
+python scripts/robustness_test.py   # 133/133
 python scripts/stability_test.py    # 104/104
 python scripts/audit.py --strict    # ERROR=0 WARN=0
 

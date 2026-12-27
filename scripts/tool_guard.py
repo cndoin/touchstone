@@ -239,6 +239,29 @@ def check_order(recs, path, cfg):
                                    "seq 没有递增：%d 出现在 %d 之后" % (b, a),
                                    "seq=%d -> seq=%d" % (a, b)))
 
+    # consumes is an explicit dependency on an earlier recorded call, not
+    # merely a list of integers.  In a partial trace a missing earlier call
+    # may be outside the excerpt, but a reference to self/future is invalid.
+    prior = set()
+    for i, r in enumerate(recs):
+        if not isinstance(r, dict):
+            continue
+        seq = r.get("seq")
+        if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
+            continue
+        consumes = r.get("consumes")
+        if isinstance(consumes, list):
+            for dep in consumes:
+                if not isinstance(dep, int) or isinstance(dep, bool):
+                    continue  # schema checker handles the type error
+                if dep < 1 or dep >= seq or dep not in prior:
+                    status = weak if 1 <= dep < seq and dep not in seen else FAIL
+                    out.append(make_result(
+                        "order", _label(path, r, i), status,
+                        "consumes=%d 未指向此前的有效记录" % dep,
+                        "consumes=%d seq=%d" % (dep, seq)))
+        prior.add(seq)
+
     if seqs:
         lo, hi = min(s for s, _ in seqs), max(s for s, _ in seqs)
         missing = sorted(set(range(lo, hi + 1)) - {s for s, _ in seqs})
@@ -406,10 +429,13 @@ def check_prereq(recs, path, cfg):
                 "发前未存：%s 之前没有任何落盘动作（commit/save/write）—— "
                 "推出去的未必是刚改完的那份" % r.get("tool"),
                 "tool=%s" % tool))
-        if tool in READ_TOOLS:
-            seen_read.add(tgt)
-        if tool in SAVE_TOOLS or tool in WRITE_TOOLS:
-            seen_save = True
+        # An attempted, failed, skipped, or aborted call does not establish
+        # that its target has been read or that the artifact was saved.
+        if r.get("status") == S_OK:
+            if tool in READ_TOOLS:
+                seen_read.add(tgt)
+            if tool in SAVE_TOOLS or tool in WRITE_TOOLS:
+                seen_save = True
     return out
 
 

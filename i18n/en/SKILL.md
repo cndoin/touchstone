@@ -187,7 +187,7 @@ python3 scripts/tool_guard.py --file trace.json [--offline] [--strict]
 python3 scripts/pipeline.py --root . --checks checks.json --claims claims.json --trace trace.json
 python3 scripts/ledger.py check --root . --drift
 python3 scripts/selftest.py            # 118 smoke cases (seconds)
-python3 scripts/robustness_test.py     # 119 deep cases (boundary/anomaly/concurrency/perf)
+python3 scripts/robustness_test.py     # 133 deep cases (boundary/anomaly/concurrency/perf)
 python3 scripts/stability_test.py      # 104 engineering-consistency cases
 python3 scripts/audit.py               # open-source compliance audit
 ```

@@ -36,7 +36,7 @@
   python pipeline.py --root . --offline --bio report.md      # 生信报告
   python pipeline.py --root . --offline --trace trace.json   # 工具调用链
 
-退出码：0=全通过 1=存在失败（不许交付） 2=存在未验证 3=用法错误
+退出码：0=全通过 1=存在失败（不许交付） 2=存在未验证 3=用法/报告写入错误
 """
 
 import argparse
@@ -213,7 +213,14 @@ def main(argv=None):
             from _common import atomic_write_json
             atomic_write_json(a.report, payload)
         except Exception as e:  # noqa: BLE001
-            err("写报告失败：%s" % e)
+            message = "写报告失败：%s" % e
+            err(message)
+            # Requested report delivery is part of the invocation. Keep
+            # the original step results, but do not declare a successful
+            # invocation when the requested output could not be written.
+            payload["report_error"] = message
+            payload["verdict"] = verdict = "ERROR"
+            final = EXIT_USAGE
 
     if a.json:
         emit(payload, as_json=True)
@@ -238,6 +245,8 @@ def main(argv=None):
                 " | ".join(extra)))
         lines.append("")
         lines.append("总判定：%s" % verdict)
+        if payload.get("report_error"):
+            lines.append(payload["report_error"])
         if verdict == "BLOCKED":
             lines.append(">>> 不放行。修完失败项再交付。")
         elif verdict == "UNVERIFIED":
