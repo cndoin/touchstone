@@ -262,6 +262,46 @@ def test_claim_lint(res, tmp, paths):
           *run("claim_lint.py", ["--input", os.path.join(ROOT, "examples", "claims-good.json"),
                                  "--strict-warn", "--json"]), need_json=True)
 
+    # confirmed 的来源契约：闸门原因及返回码都要检查，而非仅检查不崩溃。
+    primary = {"type": "doc", "ref": "Primary A", "independent": True}
+    secondary = {"type": "doc", "ref": "Secondary B", "independent": False}
+    legacy = {"type": "doc", "ref": "Primary C"}
+    cases = [
+        ("两条二手源", "confirmed", [dict(secondary, ref="Secondary A"), secondary],
+         True, "confirmed_two_sources"),
+        ("一手加二手", "confirmed", [primary, secondary], True, "confirmed_two_sources"),
+        ("缺 ref 仅 type/quote", "confirmed", [primary, {"type": "doc", "quote": "x"}],
+         True, "confirmed_two_sources"),
+        ("空白 ref", "confirmed", [primary, {"type": "doc", "ref": "  "}],
+         True, "confirmed_two_sources"),
+        ("字符串 independent", "confirmed", [primary, dict(secondary, independent="true")],
+         True, "confirmed_two_sources"),
+        ("重复 ref 大小写/空白", "confirmed", [primary, dict(primary, ref=" primary a ")],
+         True, "confirmed_two_sources"),
+        ("字符串反证标记", "confirmed", [primary, legacy], "false",
+         "confirmed_counter_evidence"),
+        ("两条合规来源含旧契约缺省", "confirmed", [primary, legacy], True, None),
+        ("hearsay 点名二手源", "hearsay", [secondary], False, None),
+    ]
+    for i, (name, label, sources, counter, rule) in enumerate(cases):
+        fixture = os.path.join(tmp, "source-contract-%d.json" % i)
+        with open(fixture, "w", encoding="utf-8") as f:
+            json.dump({"claims": [{"text": "synthetic claim", "label": label,
+                                   "sources": sources, "counter_evidence_checked": counter}]}, f)
+        code, out, err = run("claim_lint.py", ["--input", fixture, "--min-level", "L2", "--json"])
+        try:
+            payload = json.loads(out)
+            expected_rules = {rule} if rule else set()
+            actual_rules = {issue["rule"] for issue in payload["errors"]}
+            ok = (code == (1 if rule else 0) and
+                  payload["gate"] == ("BLOCKED" if rule else "PASSED") and
+                  actual_rules == expected_rules and
+                  payload["stats"]["with_sources"] == 1 and "Traceback" not in err)
+            detail = "exit=%s gate=%s rules=%s" % (code, payload["gate"], sorted(actual_rules))
+        except (ValueError, TypeError, KeyError) as exc:
+            ok, detail = False, str(exc)
+        res.add(g, "来源契约：" + name, ok, detail)
+
 
 def test_ledger(res, tmp):
     g = "ledger"
